@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+.n8n/
+data/
+*.log
+*.sqlite
+*.zip
+.DS_Store
+Thumbs.db
