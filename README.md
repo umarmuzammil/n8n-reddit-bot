@@ -8,12 +8,6 @@ excuse.
 Nothing here forks or patches n8n. It is `n8nio/n8n:latest` plus a node folder that gets
 copied into the container on startup.
 
-## Status
-
-Archived, it does what I needed and I moved on. Everything that touches an account defaults to
-dry-run and stops at a draft. Keep it that way until you have watched the browser do it a few
-times.
-
 ## Stack
 
 | service | image | ports |
