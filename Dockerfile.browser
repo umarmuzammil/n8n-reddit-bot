@@ -1,0 +1,13 @@
+FROM mcr.microsoft.com/playwright:v1.60.0-jammy
+
+USER root
+
+RUN mkdir -p /data/reddit-bot/browser-profile
+
+COPY docker/start-browser.sh /usr/local/bin/start-browser.sh
+COPY docker/cdp-proxy.js /usr/local/bin/cdp-proxy.js
+RUN chmod +x /usr/local/bin/start-browser.sh
+
+EXPOSE 9223
+
+CMD ["/usr/local/bin/start-browser.sh"]

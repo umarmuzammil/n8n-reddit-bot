@@ -1,0 +1,110 @@
+services:
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: reddit-bot-n8n
+    restart: unless-stopped
+    user: root
+    entrypoint: []
+    command: >
+      /bin/sh -c "mkdir -p /data/reddit-bot /data/reddit-bot/cache /data/reddit-bot/locks
+      && chown -R node:node /data/reddit-bot
+      && mkdir -p /home/node/.n8n/custom
+      && mkdir -p /home/node/.n8n/nodes
+      && rm -rf /home/node/.n8n/custom/n8n-nodes-reddit-playwright
+      && cp -R /opt/custom-nodes/n8n-nodes-reddit-playwright /home/node/.n8n/custom/n8n-nodes-reddit-playwright
+      && cd /home/node/.n8n/custom/n8n-nodes-reddit-playwright
+      && npm install --omit=dev --no-audit --no-fund
+      && cd /home/node/.n8n/nodes
+      && npm install --omit=dev --no-audit --no-fund n8n-nodes-opencode-ai
+      && rm -rf /home/node/.n8n/custom/n8n-nodes-opencode-ai
+      && cp -R /home/node/.n8n/nodes/node_modules/n8n-nodes-opencode-ai /home/node/.n8n/custom/n8n-nodes-opencode-ai
+      && chown -R node:node /home/node/.n8n
+      && exec su node -c 'n8n start'"
+    ports:
+      - "5678:5678"
+    depends_on:
+      - browser
+    environment:
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+      N8N_BASIC_AUTH_ACTIVE: ${N8N_BASIC_AUTH_ACTIVE:-false}
+      N8N_BASIC_AUTH_USER: ${N8N_BASIC_AUTH_USER:-admin}
+      N8N_BASIC_AUTH_PASSWORD: ${N8N_BASIC_AUTH_PASSWORD:-change-me}
+      N8N_HOST: localhost
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      N8N_SECURE_COOKIE: "false"
+      N8N_USER_FOLDER: /home/node/.n8n
+      N8N_CUSTOM_EXTENSIONS: /home/node/.n8n/custom
+      N8N_COMMUNITY_PACKAGES_ALLOW_TOOL_USAGE: "true"
+      NODE_PATH: /home/node/.n8n/nodes/node_modules
+      REDDIT_BOT_BROWSER_CDP_URL: http://browser:9223
+      REDDIT_BOT_DATA_DIR: /data/reddit-bot
+      REDDIT_USERNAME: ${REDDIT_USERNAME:-}
+      REDDIT_PASSWORD: ${REDDIT_PASSWORD:-}
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./custom-nodes:/opt/custom-nodes:ro
+      - reddit_bot_data:/data/reddit-bot
+
+  browser:
+    build:
+      context: .
+      dockerfile: Dockerfile.browser
+    container_name: reddit-bot-browser
+    restart: unless-stopped
+    ports:
+      - "9222:9223"
+    volumes:
+      - reddit_bot_data:/data/reddit-bot
+
+  n8n-mcp:
+    image: ghcr.io/czlonkowski/n8n-mcp:latest
+    container_name: reddit-bot-n8n-mcp
+    restart: unless-stopped
+    depends_on:
+      - n8n
+    environment:
+      N8N_MODE: "true"
+      MCP_MODE: http
+      N8N_API_URL: http://n8n:5678
+      N8N_API_KEY: ${N8N_API_KEY:-}
+      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:-}
+      AUTH_TOKEN: ${AUTH_TOKEN:-}
+      WEBHOOK_SECURITY_MODE: permissive
+      PORT: 3000
+      LOG_LEVEL: info
+    ports:
+      - "3000:3000"
+
+  opencode:
+    image: ghcr.io/anomalyco/opencode:latest
+    container_name: reddit-bot-opencode
+    restart: unless-stopped
+    working_dir: /workspace
+    environment:
+      OPENCODE_SERVER_PASSWORD: ${OPENCODE_SERVER_PASSWORD}
+      OPENCODE_SERVER_USERNAME: opencode
+    command:
+      - serve
+      - --hostname
+      - "0.0.0.0"
+      - --port
+      - "4096"
+      - --print-logs
+      - --log-level
+      - DEBUG
+    volumes:
+      - ./:/workspace
+      - opencode_data:/root/.local/share/opencode
+      - opencode_config:/root/.config/opencode
+      - opencode_cache:/root/.cache/opencode
+    ports:
+      - "4096:4096"
+
+volumes:
+  n8n_data:
+    name: n8n_data
+  reddit_bot_data:
+  opencode_data:
+  opencode_config:
+  opencode_cache:
