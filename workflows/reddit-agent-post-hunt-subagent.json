@@ -1,0 +1,105 @@
+{
+  "id": "reddit-agent-post-hunt-subagent",
+  "name": "Reddit Agent - Post Hunt Sub-Agent",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "post-hunt-trigger",
+      "name": "Sub-Agent Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst mood = typeof input.mood === 'object' && input.mood?.key ? input.mood : { key: 'natural', label: 'Natural' };\nconst topic = input.topic || 'AI tools and automation';\nconst subredditMap = [\n  { match: /local|llm|model|open source ai/i, subreddit: 'LocalLLaMA' },\n  { match: /coding|assistant|developer/i, subreddit: 'ClaudeAI' },\n  { match: /self hosted|automation|browser|agent/i, subreddit: 'selfhosted' },\n  { match: /indie|builder|side/i, subreddit: 'SideProject' },\n  { match: /saas/i, subreddit: 'SaaS' }\n];\nconst matched = subredditMap.find(item => item.match.test(topic));\nconst subreddit = input.subreddit || matched?.subreddit || 'LocalLLaMA';\nconst query = input.query || topic;\nreturn [{ json: { ...input, topic, mood, subreddit, query, sort: input.sort || 'new', limit: input.limit || 10 } }];"
+      },
+      "id": "post-hunt-brief",
+      "name": "Post Hunt - Brief + Mood",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "huntPosts",
+        "query": "={{ $json.query }}",
+        "subreddit": "={{ $json.subreddit }}",
+        "sort": "={{ $json.sort }}",
+        "antiDetectBehavior": true,
+        "limit": "={{ $json.limit }}",
+        "maxPostAgeHours": 48
+      },
+      "id": "post-hunt-search",
+      "name": "Hunt Candidate Posts",
+      "type": "CUSTOM.redditPlaywright",
+      "typeVersion": 1,
+      "position": [
+        520,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const brief = $('Post Hunt - Brief + Mood').first().json;\nconst data = $input.first().json;\nconst posts = data.posts || [];\nreturn [{ json: { ...brief, foundCount: posts.length, posts, huntedAt: new Date().toISOString() } }];"
+      },
+      "id": "post-hunt-summary",
+      "name": "Post Hunt - Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Sub-Agent Trigger": {
+      "main": [
+        [
+          {
+            "node": "Post Hunt - Brief + Mood",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Hunt - Brief + Mood": {
+      "main": [
+        [
+          {
+            "node": "Hunt Candidate Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hunt Candidate Posts": {
+      "main": [
+        [
+          {
+            "node": "Post Hunt - Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

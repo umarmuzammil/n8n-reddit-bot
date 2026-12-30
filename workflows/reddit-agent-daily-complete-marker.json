@@ -1,0 +1,51 @@
+{
+  "id": "reddit-agent-daily-complete-marker",
+  "name": "Reddit Agent - Daily Complete Marker",
+  "active": true,
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "daily-complete-trigger",
+      "name": "Sub-Agent Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nreturn [{ json: {\n  status: 'daily_goals_complete',\n  message: 'Daily Reddit profile-building goals are complete. Safe to stop the bot for today.',\n  day: input.day || new Date().toISOString().slice(0, 10),\n  dailySubreddit: input.dailySubreddit,\n  summary: input.summary || {},\n  completedAt: new Date().toISOString()\n} }];"
+      },
+      "id": "daily-complete-summary",
+      "name": "Daily Complete Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Sub-Agent Trigger": {
+      "main": [
+        [
+          {
+            "node": "Daily Complete Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

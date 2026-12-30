@@ -1,0 +1,197 @@
+{
+  "id": "reddit-agent-post-subagent",
+  "name": "Reddit Agent - Post Sub-Agent",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "post-trigger",
+      "name": "Sub-Agent Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst fallbackMoods = {\n  natural: { key: 'natural', label: 'Natural', postGuidance: 'Casual, specific, not polished. Sounds like a person asking Reddit.' },\n  humor: { key: 'humor', label: 'Light Humor', postGuidance: 'Lightly funny, but still useful and not try-hard.' },\n  curious: { key: 'curious', label: 'Curious', postGuidance: 'Genuine question with a concrete angle.' },\n  supportive: { key: 'supportive', label: 'Supportive', postGuidance: 'Constructive and easy for others to answer.' },\n  skeptical: { key: 'skeptical', label: 'Skeptical', postGuidance: 'Careful doubt, not a rant.' },\n  spicy: { key: 'spicy', label: 'Spicy Take', postGuidance: 'A little blunt or debate-worthy, but not abusive.' }\n};\nconst requestedMood = typeof input.mood === 'string' ? input.mood : input.mood?.key;\nconst mood = typeof input.mood === 'object' && input.mood?.key ? input.mood : (fallbackMoods[requestedMood] || fallbackMoods.natural);\nconst topic = input.topic || input.dailyNiche || 'AI tools and automation';\nconst subreddit = input.subreddit || input.dailySubreddit || 'SideProject';\nconst prompt = [\n  'Write one Reddit post as a normal user, not an assistant.',\n  '',\n  'Subreddit: r/' + subreddit,\n  'Topic/niche: ' + topic,\n  'Mood: ' + mood.label,\n  'Guidance: ' + mood.postGuidance,\n  '',\n  'Return compact JSON only: {\"subreddit\":\"...\",\"title\":\"...\",\"body\":\"...\"}',\n  'Rules:',\n  '- Title should sound like a real Reddit title, not marketing.',\n  '- Body should be 2 to 5 casual sentences.',\n  '- No markdown, bullets, sections, greetings, long dashes, or corporate tone.',\n  '- Include one small imperfection or casual phrasing if natural.',\n  '- Ask for experiences or opinions. Do not promote anything.'\n].join('\\n');\nreturn [{ json: { ...input, topic, subreddit, mood, dryRun: input.dryRun !== false, postPrompt: prompt } }];"
+      },
+      "id": "post-build-prompt",
+      "name": "Post Agent - Build Mood Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sessionMode": "temporary",
+        "tempSessionTitle": "Reddit Post Draft Agent",
+        "message": "={{ $json.postPrompt }}",
+        "simpleResponse": true,
+        "options": {
+          "timeout": 300000,
+          "responseKey": "agentResponse"
+        }
+      },
+      "id": "post-opencode-draft",
+      "name": "OpenCode Draft Post",
+      "type": "CUSTOM.openCode",
+      "typeVersion": 1,
+      "position": [
+        520,
+        0
+      ],
+      "disabled": true,
+      "notes": "Enable after selecting OpenCode credentials/model. Fallback post drafts remain mood-aware."
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nfunction fallbackIdea(moodKey) {\n  const subreddit = data.subreddit || 'SideProject';\n  const topic = data.topic || 'automation';\n  const ideas = {\n    natural: { title: 'What are you still doing manually that probably should be automated?', body: 'I keep finding little tasks that feel automate-able, but some of them turn into maintenance chores. Curious where people draw the line.' },\n    humor: { title: 'What tiny automation saved you from losing your mind a little?', body: 'Not the flashy demo stuff. I mean the boring workflow that quietly stops one annoying thing from eating your day.' },\n    curious: { title: 'How are people actually using ' + topic + ' day to day?', body: 'I am less interested in the perfect demo and more in what keeps working after the first week. What has actually stuck for you?' },\n    supportive: { title: 'What boring workflow upgrade made your week easier?', body: 'I like hearing about practical wins that do not look impressive in a demo but save real time. What changed the most for you?' },\n    skeptical: { title: 'What automation looked useful but ended up being more work?', body: 'I keep seeing things that are technically possible but not always worth maintaining. Curious what people tried and later backed away from.' },\n    spicy: { title: 'Hot take: half of automation demos skip the part that actually matters', body: 'The happy path is easy to show. The real test is retries, weird inputs, approvals, and knowing when to leave something manual. Am I being too cynical?' }\n  };\n  return { subreddit, ...(ideas[moodKey] || ideas.natural) };\n}\nfunction parseAgentResponse(text) {\n  if (!text) return null;\n  const fence = String.fromCharCode(96).repeat(3);\n  const cleaned = String(text).replaceAll(fence + 'json', '').replaceAll(fence, '').trim();\n  try { return JSON.parse(cleaned); } catch (error) { return null; }\n}\nfunction clean(value, max) {\n  return String(value || '').replace(/[—–]/g, ',').replace(/[\\r\\n]+/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, max);\n}\nconst parsed = parseAgentResponse(data.agentResponse);\nconst idea = parsed && parsed.title && parsed.body ? parsed : fallbackIdea(data.mood?.key);\nconst title = clean(idea.title, 180);\nconst body = clean(idea.body, 1200);\nconst subreddit = String(idea.subreddit || data.subreddit || 'SideProject').replace(/^r\\//, '');\nconst proofPrompt = [\n  'Second-pass proof this Reddit post. Find AI-like flaws and rewrite it to sound like a normal casual Reddit post.',\n  '',\n  'Subreddit: r/' + subreddit,\n  'Title: ' + title,\n  'Body: ' + body,\n  'Mood: ' + (data.mood?.label || 'Natural'),\n  '',\n  'Fix: corporate tone, fake enthusiasm, markdown, long dashes, generic phrasing, too-perfect structure, ad-like wording.',\n  'Return compact JSON only with title and body. Keep it casual and human.'\n].join('\\n');\nreturn [{ json: { ...data, subreddit, title, body, proofPrompt } }];"
+      },
+      "id": "post-normalize-draft",
+      "name": "Normalize Post Draft + Proof Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sessionMode": "temporary",
+        "tempSessionTitle": "Reddit Post Proof Agent",
+        "message": "={{ $json.proofPrompt }}",
+        "simpleResponse": true,
+        "options": {
+          "timeout": 300000,
+          "responseKey": "proofedResponse"
+        }
+      },
+      "id": "post-opencode-proof",
+      "name": "OpenCode Proof Post",
+      "type": "CUSTOM.openCode",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        0
+      ],
+      "disabled": true,
+      "notes": "Enable after selecting OpenCode credentials/model. Disabled path uses normalized draft."
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nfunction parseProof(text) {\n  if (!text) return null;\n  const fence = String.fromCharCode(96).repeat(3);\n  const cleaned = String(text).replaceAll(fence + 'json', '').replaceAll(fence, '').trim();\n  try { return JSON.parse(cleaned); } catch (error) { return null; }\n}\nfunction clean(value, max) {\n  return String(value || '').replace(/[—–]/g, ',').replace(/[\\r\\n]+/g, ' ').replace(/\\s+/g, ' ').replace(/^[\\\"']+|[\\\"']+$/g, '').trim().slice(0, max);\n}\nconst proofed = parseProof(data.proofedResponse);\nlet title = clean(proofed?.title || data.title || '', 180);\nlet body = clean(proofed?.body || data.body || '', 1200);\nif (!title || /^(howdy|hello|hey folks)/i.test(title)) title = 'What boring workflow upgrade actually helped you?';\nif (!body || body.length < 20) body = 'I keep seeing flashy examples, but I am more curious about the boring stuff that holds up after a week. What actually worked for you?';\nreturn [{ json: { ...data, title, body, dryRun: data.dryRun !== false } }];"
+      },
+      "id": "post-finalize",
+      "name": "Finalize Post Draft",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "createPost",
+        "subreddit": "={{ $json.subreddit }}",
+        "title": "={{ $json.title }}",
+        "body": "={{ $json.body }}",
+        "dryRun": "={{ $json.dryRun }}"
+      },
+      "id": "post-create-draft",
+      "name": "Create Post Draft",
+      "type": "CUSTOM.redditPlaywright",
+      "typeVersion": 1,
+      "position": [
+        1560,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Sub-Agent Trigger": {
+      "main": [
+        [
+          {
+            "node": "Post Agent - Build Mood Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Agent - Build Mood Prompt": {
+      "main": [
+        [
+          {
+            "node": "OpenCode Draft Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenCode Draft Post": {
+      "main": [
+        [
+          {
+            "node": "Normalize Post Draft + Proof Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Post Draft + Proof Prompt": {
+      "main": [
+        [
+          {
+            "node": "OpenCode Proof Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenCode Proof Post": {
+      "main": [
+        [
+          {
+            "node": "Finalize Post Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finalize Post Draft": {
+      "main": [
+        [
+          {
+            "node": "Create Post Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

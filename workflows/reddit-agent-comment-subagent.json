@@ -1,0 +1,130 @@
+{
+  "id": "reddit-agent-comment-subagent",
+  "name": "Reddit Agent - Comment Sub-Agent",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": { "inputSource": "passthrough" },
+      "id": "comment-trigger",
+      "name": "Sub-Agent Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nreturn [{ json: {\n  ...input,\n  subreddit: input.subreddit || input.dailySubreddit || 'Houdini',\n  query: input.query || input.topic || 'Houdini procedural simulations and creative technical art',\n  dryRun: input.dryRun === true ? true : false,\n  ledgerAccount: input.ledgerAccount || 'default',\n  verificationUsername: input.verificationUsername || input.redditUsername || ''\n} }];"
+      },
+      "id": "comment-brief",
+      "name": "Comment Brief",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "operation": "pickCachedPost",
+        "subreddit": "={{ $json.subreddit }}",
+        "maxPostAgeHours": 168,
+        "excludeLedgerAction": "comment",
+        "ledgerAccount": "={{ $json.ledgerAccount || 'default' }}"
+      },
+      "id": "comment-pick-post",
+      "name": "Pick Cached Post",
+      "type": "CUSTOM.redditPlaywright",
+      "typeVersion": 1,
+      "position": [500, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const brief = $('Comment Brief').first().json;\nconst picked = $input.first().json || {};\nif (!picked.found || !picked.postUrl) return [];\nreturn [{ json: { ...brief, ...picked, postUrl: picked.postUrl, postTitle: picked.postTitle || picked.selectedPost?.title || '' } }];"
+      },
+      "id": "comment-selected-post",
+      "name": "Selected Post",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [760, 0]
+    },
+    {
+      "parameters": {
+        "operation": "readPost",
+        "postUrl": "={{ $json.postUrl }}",
+        "maxPostAgeHours": 168,
+        "excludedContextUsername": "={{ $json.verificationUsername || '' }}"
+      },
+      "id": "comment-read-post",
+      "name": "Read Post",
+      "type": "CUSTOM.redditPlaywright",
+      "typeVersion": 1,
+      "position": [1020, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const selected = $('Selected Post').first().json;\nconst post = $input.first().json || {};\nconst comments = Array.isArray(post.comments) ? post.comments.slice(0, 8) : [];\nconst replyTarget = post.replyTarget && post.replyTarget.mode === 'reply' ? post.replyTarget : null;\nconst commentLines = comments.map((comment, index) => `${index + 1}. ${comment.author || 'user'}: ${String(comment.text || '').slice(0, 220)}`).join('\\n');\nconst prompt = [\n  'Write one Reddit comment as a normal human participant, not an assistant.',\n  '',\n  'Subreddit: r/' + (post.subreddit || selected.subreddit || ''),\n  'Post title: ' + (post.title || selected.postTitle || ''),\n  'Post body/context: ' + String(post.body || '').slice(0, 900),\n  'Thread style: ' + (post.commentStyle?.summary || 'No clear style loaded.'),\n  'Style guidance: ' + (post.commentStyle?.guidance || 'Be casual and specific.'),\n  replyTarget ? ('Preferred reply target by ' + (replyTarget.author || 'someone') + ': ' + replyTarget.textSample) : 'No strong reply target. Top-level comment is okay.',\n  '',\n  'Visible comments:',\n  commentLines || 'No useful visible comments.',\n  '',\n  'Return compact JSON only: {\"commentBody\":\"...\",\"replyToCommentText\":\"...\"}',\n  'Rules:',\n  '- Prefer replying to the provided target if it is specific enough; otherwise leave replyToCommentText empty.',\n  '- Comment should be 2 to 4 short sentences, usually 25 to 65 words.',\n  '- Sound like someone who actually read the post and thread.',\n  '- Do not copy the post or another comment.',\n  '- No markdown, bullets, greetings, long dashes, URLs, slogans, or assistant phrasing.',\n  '- It can be mildly imperfect, specific, curious, or experience-based.'\n].join('\\n');\nreturn [{ json: { ...selected, ...post, postUrl: post.postUrl || selected.postUrl, replyTarget, commentPrompt: prompt } }];"
+      },
+      "id": "comment-build-prompt",
+      "name": "Build Context Comment Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1280, 0]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sessionMode": "temporary",
+        "tempSessionTitle": "Reddit Context Comment Agent",
+        "message": "={{ $json.commentPrompt }}",
+        "simpleResponse": true,
+        "options": { "timeout": 300000, "responseKey": "agentResponse" }
+      },
+      "id": "comment-opencode-draft",
+      "name": "OpenCode Draft Context Comment",
+      "type": "CUSTOM.openCode",
+      "typeVersion": 1,
+      "position": [1540, 0],
+      "continueOnFail": true,
+      "notes": "AI drafts a contextual reply/top-level comment. Finalizer falls back if AI is unavailable or invalid."
+    },
+    {
+      "parameters": {
+        "jsCode": "const context = $('Build Context Comment Prompt').first().json;\nconst data = $input.first().json || {};\nfunction parseAgent(text) {\n  const fence = String.fromCharCode(96).repeat(3);\n  const cleaned = String(text || '').replaceAll(fence + 'json', '').replaceAll(fence, '').trim();\n  try { return JSON.parse(cleaned); } catch (_error) { return null; }\n}\nfunction clean(value, maxWords = 72) {\n  let text = String(value || '')\n    .replace(/[—–]/g, ',')\n    .replace(/[\\r\\n*#>]+/g, ' ')\n    .replace(/\\s+/g, ' ')\n    .trim();\n  text = text.replace(/^(howdy|hey folks|hello|hi everyone|great writeup|interesting|solid point|thanks for sharing|good question)[,.! ]+/i, '');\n  const words = text.split(/\\s+/).filter(Boolean);\n  if (words.length > maxWords) text = words.slice(0, maxWords).join(' ').replace(/[,:;]$/, '') + '.';\n  return text.slice(0, 420).trim();\n}\nfunction fallbackComment(ctx) {\n  const title = String(ctx.title || ctx.postTitle || '').toLowerCase();\n  const body = String(ctx.body || '').toLowerCase();\n  const style = ctx.commentStyle || {};\n  const target = ctx.replyTarget;\n  if (target?.text) {\n    if (/error|bug|crash|fail|broken|issue|problem/i.test(target.text)) return 'I would try to separate whether it is the tool failing or the setup around it. The annoying part is usually that both look similar until you test one tiny case in isolation.';\n    if (target.text.includes('?')) return 'That is the part I would test first too. A lot of these ideas look clean in the happy path, but the edge cases usually decide whether it is actually worth keeping.';\n    return 'Yeah, that matches how I would read it. The useful test is probably whether it still feels manageable once the project gets a little messy, not just in the first clean pass.';\n  }\n  if (/houdini|simulation|vfx|procedural|particle|flip|vellum/.test(title + body)) return 'I would be curious how much of this stays controllable after a few art direction changes. Houdini setups can look great in one pass, but the real win is usually being able to push the same system around without rebuilding half of it.';\n  if (/unreal|engine|blueprint|level|asset|render|scene/.test(title + body)) return 'The part I would want to see is how it behaves once the scene gets less ideal. A lot of Unreal workflows look fine in a small test, then the real answer shows up when lighting, streaming, and iteration speed all start pulling against each other.';\n  if (/blender|3d|model|render|cg|animation/.test(title + body)) return 'I like when 3D posts show the slightly messy middle part too. The final result matters, but seeing what changed in lighting, scale, or materials usually says more about whether the workflow is solid.';\n  if (/game|indie|dev|prototype|steam|player/.test(title + body)) return 'For indie stuff I always wonder where the first real player friction shows up. The idea can be clear, but the useful feedback is usually some tiny thing in pacing, controls, or onboarding that the dev stopped noticing.';\n  if (style.signals?.includes('troubleshooting')) return 'I would try to reduce it to the smallest repeatable case before changing too many things. Otherwise it is really easy to fix the symptom once and still not know which part was actually causing it.';\n  return 'The detail I would watch is where it stops being smooth in normal use. A lot of workflows look good for a quick demo, but the real signal is whether they still feel worth using after the third or fourth awkward case.';\n}\nconst parsed = parseAgent(data.agentResponse);\nlet commentBody = clean(parsed?.commentBody);\nlet replyToCommentText = clean(parsed?.replyToCommentText || '', 90);\nconst targetText = clean(context.replyTarget?.text || '', 120);\nif (!commentBody || commentBody.length < 24 || /as an ai|language model|original poster|to summarize/i.test(commentBody)) commentBody = fallbackComment(context);\nif (context.replyTarget?.mode === 'reply') {\n  if (!replyToCommentText || !targetText.toLowerCase().includes(replyToCommentText.toLowerCase().slice(0, 30))) replyToCommentText = targetText;\n} else {\n  replyToCommentText = '';\n}\nreturn [{ json: { ...context, ...data, postUrl: context.postUrl, commentBody, replyToCommentText, commentDraftSource: parsed?.commentBody ? 'opencode' : 'fallback' } }];"
+      },
+      "id": "comment-finalize-body",
+      "name": "Finalize Context Comment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1800, 0]
+    },
+    {
+      "parameters": {
+        "operation": "comment",
+        "postUrl": "={{ $json.postUrl }}",
+        "commentBody": "={{ $json.commentBody }}",
+        "replyToCommentText": "={{ $json.replyToCommentText || '' }}",
+        "dryRun": "={{ $json.dryRun }}",
+        "verificationUsername": "={{ $json.verificationUsername || '' }}",
+        "ledgerAccount": "={{ $json.ledgerAccount || 'default' }}"
+      },
+      "id": "comment-submit",
+      "name": "Submit Comment",
+      "type": "CUSTOM.redditPlaywright",
+      "typeVersion": 1,
+      "position": [2060, 0]
+    }
+  ],
+  "connections": {
+    "Sub-Agent Trigger": { "main": [[{ "node": "Comment Brief", "type": "main", "index": 0 }]] },
+    "Comment Brief": { "main": [[{ "node": "Pick Cached Post", "type": "main", "index": 0 }]] },
+    "Pick Cached Post": { "main": [[{ "node": "Selected Post", "type": "main", "index": 0 }]] },
+    "Selected Post": { "main": [[{ "node": "Read Post", "type": "main", "index": 0 }]] },
+    "Read Post": { "main": [[{ "node": "Build Context Comment Prompt", "type": "main", "index": 0 }]] },
+    "Build Context Comment Prompt": { "main": [[{ "node": "OpenCode Draft Context Comment", "type": "main", "index": 0 }]] },
+    "OpenCode Draft Context Comment": { "main": [[{ "node": "Finalize Context Comment", "type": "main", "index": 0 }]] },
+    "Finalize Context Comment": { "main": [[{ "node": "Submit Comment", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "binaryMode": "separate" },
+  "staticData": null,
+  "pinData": {},
+  "tags": []
+}

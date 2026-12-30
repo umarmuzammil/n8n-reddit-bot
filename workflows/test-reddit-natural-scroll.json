@@ -1,0 +1,57 @@
+{
+  "id": "test-reddit-natural-scroll",
+  "name": "TEST - Reddit Natural Scroll",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "test-trigger",
+      "name": "Test Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "scrollRandomSubreddit",
+        "subreddits": "LocalLLaMA\nSideProject",
+        "sort": "new",
+        "scrollCount": 2,
+        "antiDetectBehavior": true,
+        "useEnvLogin": true,
+        "limit": 8
+      },
+      "id": "test-scroll",
+      "name": "Natural Scroll Test",
+      "type": "CUSTOM.redditPlaywright",
+      "typeVersion": 1,
+      "position": [
+        260,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Test Trigger": {
+      "main": [
+        [
+          {
+            "node": "Natural Scroll Test",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

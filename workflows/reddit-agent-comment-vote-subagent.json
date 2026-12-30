@@ -1,0 +1,99 @@
+{
+  "id": "reddit-agent-comment-vote-subagent",
+  "name": "Reddit Agent - Comment Vote Sub-Agent",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": { "inputSource": "passthrough" },
+      "id": "vote-trigger",
+      "name": "Sub-Agent Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nreturn [{ json: {\n  ...input,\n  subreddit: input.subreddit || input.dailySubreddit || 'LocalLLaMA',\n  query: input.query || input.topic || 'AI tools people actually use',\n  voteDirection: input.voteDirection || 'up',\n  dryRun: input.dryRun === true ? true : false,\n  ledgerAccount: input.ledgerAccount || 'default',\n  verificationUsername: input.verificationUsername || input.redditUsername || ''\n} }];"
+      },
+      "id": "vote-brief",
+      "name": "Vote Brief",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "operation": "pickCachedPost",
+        "subreddit": "={{ $json.subreddit }}",
+        "maxPostAgeHours": 168,
+        "voteDirection": "={{ $json.voteDirection }}",
+        "excludeLedgerAction": "voteComment",
+        "ledgerAccount": "={{ $json.ledgerAccount || 'default' }}"
+      },
+      "id": "vote-pick-post",
+      "name": "Pick Cached Post",
+      "type": "CUSTOM.redditPlaywright",
+      "typeVersion": 1,
+      "position": [500, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const brief = $('Vote Brief').first().json;\nconst picked = $input.first().json || {};\nif (!picked.found || !picked.postUrl) return [];\nreturn [{ json: { ...brief, ...picked, postUrl: picked.postUrl, postTitle: picked.postTitle || picked.selectedPost?.title || '' } }];"
+      },
+      "id": "vote-selected-post",
+      "name": "Selected Post",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [760, 0]
+    },
+    {
+      "parameters": {
+        "operation": "readPost",
+        "postUrl": "={{ $json.postUrl }}",
+        "maxPostAgeHours": 168,
+        "commentLimit": 12
+      },
+      "id": "vote-read-post",
+      "name": "Read Post",
+      "type": "CUSTOM.redditPlaywright",
+      "typeVersion": 1,
+      "position": [1020, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const selected = $('Selected Post').first().json;\nconst post = $input.first().json || {};\nconst comments = post.comments || [];\nif (!comments.length) return [];\nreturn [{ json: { ...selected, ...post, postUrl: post.postUrl || selected.postUrl, commentCount: comments.length } }];"
+      },
+      "id": "vote-has-comments",
+      "name": "Has Comments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1280, 0]
+    },
+    {
+      "parameters": {
+        "operation": "voteComment",
+        "postUrl": "={{ $json.postUrl }}",
+        "voteDirection": "={{ $json.voteDirection }}",
+        "dryRun": "={{ $json.dryRun }}",
+        "ledgerAccount": "={{ $json.ledgerAccount || 'default' }}",
+        "excludedVoteUsername": "={{ $json.verificationUsername || '' }}"
+      },
+      "id": "vote-submit",
+      "name": "Vote Comment",
+      "type": "CUSTOM.redditPlaywright",
+      "typeVersion": 1,
+      "position": [1540, 0]
+    }
+  ],
+  "connections": {
+    "Sub-Agent Trigger": { "main": [[{ "node": "Vote Brief", "type": "main", "index": 0 }]] },
+    "Vote Brief": { "main": [[{ "node": "Pick Cached Post", "type": "main", "index": 0 }]] },
+    "Pick Cached Post": { "main": [[{ "node": "Selected Post", "type": "main", "index": 0 }]] },
+    "Selected Post": { "main": [[{ "node": "Read Post", "type": "main", "index": 0 }]] },
+    "Read Post": { "main": [[{ "node": "Has Comments", "type": "main", "index": 0 }]] },
+    "Has Comments": { "main": [[{ "node": "Vote Comment", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "binaryMode": "separate" },
+  "pinData": {},
+  "tags": []
+}

@@ -1,0 +1,113 @@
+{
+  "id": "reddit-agent-join-subreddit",
+  "name": "Reddit Agent - Join Subreddit Sub-Agent",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": { "inputSource": "passthrough" },
+      "id": "join-trigger",
+      "name": "Sub-Agent Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nconst topic = input.topic || 'indie game dev and creative tech communities';\nconst prompt = [\n  'Find natural Reddit communities for a real human account to join.',\n  '',\n  'Current interest/niche: ' + topic,\n  '',\n  'Return compact JSON only:',\n  '{\"subreddits\":[{\"name\":\"SubredditName\",\"reason\":\"short reason\"}]}',\n  '',\n  'Rules:',\n  '- Prefer famous or established active subreddits, not tiny dead communities.',\n  '- Prefer indie games, gamedev, 3D, CG, VFX, Houdini, Blender, Unreal, technical art, side projects when relevant.',\n  '- Do not pick r/all, r/popular, meme/circlejerk subs, karma/upvote subs, NSFW, politics, medical, legal, or drama subs.',\n  '- Give 5 to 8 options. Names only, without r/ if possible.',\n  '- Keep it natural for someone who comments on creative tech and software threads.'\n].join('\\n');\nreturn [{ json: { ...input, topic, prompt, dryRun: input.dryRun !== false } }];"
+      },
+      "id": "join-build-prompt",
+      "name": "Join Agent - Build Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sessionMode": "temporary",
+        "tempSessionTitle": "Reddit Join Sub-Agent",
+        "message": "={{ $json.prompt }}",
+        "simpleResponse": true,
+        "options": { "timeout": 300000, "responseKey": "agentResponse" }
+      },
+      "id": "join-opencode-agent",
+      "name": "OpenCode Join Agent",
+      "type": "CUSTOM.openCode",
+      "typeVersion": 1,
+      "position": [500, 0],
+      "continueOnFail": true,
+      "notes": "AI proposes natural famous subreddit candidates. Downstream discovery still verifies them on Reddit before joining."
+    },
+    {
+      "parameters": {
+        "jsCode": "const brief = $('Join Agent - Build Prompt').first().json;\nconst data = $input.first().json || {};\nfunction normalize(value) { return String(value || '').replace(/^r\\//i, '').replace(/[^A-Za-z0-9_]/g, '').trim(); }\nfunction parseAgent(text) {\n  const fence = String.fromCharCode(96).repeat(3);\n  const cleaned = String(text || '').replaceAll(fence + 'json', '').replaceAll(fence, '').trim();\n  try { return JSON.parse(cleaned); } catch (_error) { return null; }\n}\nconst parsed = parseAgent(data.agentResponse);\nconst raw = Array.isArray(parsed?.subreddits) ? parsed.subreddits : [];\nlet aiCandidates = raw.map((item) => ({ name: normalize(item.name || item.subreddit), reason: String(item.reason || '').slice(0, 160) })).filter((item) => item.name);\nconst seen = new Set();\naiCandidates = aiCandidates.filter((item) => { const key = item.name.toLowerCase(); if (seen.has(key)) return false; seen.add(key); return true; }).slice(0, 8);\nconst fallbackTopics = ['indie game dev communities', 'Houdini VFX communities', 'Blender 3D art communities', 'Unreal Engine technical art communities', 'side project builder communities'];\nconst searchBits = aiCandidates.length ? aiCandidates.map((item) => item.name).join(' ') : fallbackTopics.join(' ');\nconst candidateSearchQuery = `${brief.topic} ${searchBits}`.slice(0, 240);\nreturn [{ json: { ...brief, ...data, aiCandidates, aiCandidateNames: aiCandidates.map((item) => item.name), candidateSearchQuery } }];"
+      },
+      "id": "join-normalize-ai-candidates",
+      "name": "Normalize AI Candidates",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [760, 0]
+    },
+    {
+      "parameters": {
+        "operation": "actionLedgerSummary",
+        "ledgerAccount": "={{ $json.ledgerAccount || 'default' }}"
+      },
+      "id": "join-ledger-summary",
+      "name": "Join Ledger Summary",
+      "type": "CUSTOM.redditPlaywright",
+      "typeVersion": 1,
+      "position": [1020, 0]
+    },
+    {
+      "parameters": {
+        "operation": "discoverSubreddits",
+        "topic": "={{ $('Normalize AI Candidates').first().json.candidateSearchQuery || $('Join Agent - Build Prompt').first().json.topic }}",
+        "antiDetectBehavior": true,
+        "limit": 30
+      },
+      "id": "join-discover-subreddits",
+      "name": "Discover Candidate Subreddits",
+      "type": "CUSTOM.redditPlaywright",
+      "typeVersion": 1,
+      "position": [1280, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json || {};\nconst brief = $('Normalize AI Candidates').first().json;\nconst ledger = $('Join Ledger Summary').first().json || {};\nconst normalize = value => String(value || '').replace(/^r\\//i, '').trim().toLowerCase();\nconst joined = new Set((ledger.joinedSubreddits || []).map(normalize).filter(Boolean));\nconst reserved = new Set((ledger.reservedSubreddits || []).map(normalize).filter(Boolean));\nconst unavailable = new Set([...joined, ...reserved]);\nconst blocked = new Set(['all', 'popular', 'announcements', 'mod', 'modhelp', 'help', 'askreddit', 'pics', 'funny']);\nconst creativePattern = /indie|gamedev|game|unity|unreal|godot|houdini|blender|3d|vfx|cgi|cg|animation|technicalart|techart|render|shader|voxel|leveldesign/i;\nconst broadBusinessPattern = /startup|entrepreneur|smallbusiness|business|marketing|saas|productivity/i;\nconst aiNames = new Set((brief.aiCandidateNames || []).map(normalize).filter(Boolean));\nconst candidates = (data.subreddits || [])\n  .filter(s => s?.subreddit && !blocked.has(normalize(s.subreddit)))\n  .map((s) => {\n    const key = normalize(s.subreddit);\n    const text = `${key} ${s.context || ''}`;\n    const aiBoost = aiNames.has(key) ? 18 : 0;\n    const creativeBoost = creativePattern.test(text) ? 16 : 0;\n    const broadPenalty = broadBusinessPattern.test(key) && !creativePattern.test(text) ? -18 : 0;\n    return { ...s, aiSuggested: aiNames.has(key), creativePreferred: creativeBoost > 0, selectionScore: Number(s.ranking?.score || 0) + aiBoost + creativeBoost + broadPenalty };\n  })\n  .sort((a, b) => b.selectionScore - a.selectionScore);\nconst safe = candidates.filter(s => s.ranking?.safe !== false && Number(s.selectionScore || 0) >= 45);\nconst freshSafe = safe.filter(s => !unavailable.has(normalize(s.subreddit)));\nconst freshCreative = freshSafe.filter(s => s.creativePreferred);\nconst freshAny = candidates.filter(s => !unavailable.has(normalize(s.subreddit)) && s.ranking?.safe !== false);\nconst picked = freshCreative[0] || freshSafe[0] || freshAny[0];\nconst diagnostics = { alreadyJoinedCandidates: joined.size, reservedCandidates: reserved.size, aiCandidateNames: brief.aiCandidateNames || [] };\nif (!picked) return [];\nif (picked.ranking && picked.ranking.safe === false) return [];\nif (unavailable.has(normalize(picked.subreddit))) return [];\nreturn [{ json: { ...brief, ...data, subreddit: picked.subreddit, selectedSubreddit: picked, ...diagnostics, dryRun: brief.dryRun !== false } }];"
+      },
+      "id": "join-select-candidate",
+      "name": "Join Agent - Select Candidate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1540, 0]
+    },
+    {
+      "parameters": {
+        "operation": "joinSubreddit",
+        "subreddit": "={{ $json.subreddit }}",
+        "dryRun": "={{ $json.dryRun }}",
+        "ledgerAccount": "={{ $json.ledgerAccount || 'default' }}"
+      },
+      "id": "join-submit",
+      "name": "Join Subreddit",
+      "type": "CUSTOM.redditPlaywright",
+      "typeVersion": 1,
+      "position": [1800, 0]
+    }
+  ],
+  "connections": {
+    "Sub-Agent Trigger": { "main": [[{ "node": "Join Agent - Build Prompt", "type": "main", "index": 0 }]] },
+    "Join Agent - Build Prompt": { "main": [[{ "node": "OpenCode Join Agent", "type": "main", "index": 0 }]] },
+    "OpenCode Join Agent": { "main": [[{ "node": "Normalize AI Candidates", "type": "main", "index": 0 }]] },
+    "Normalize AI Candidates": { "main": [[{ "node": "Join Ledger Summary", "type": "main", "index": 0 }]] },
+    "Join Ledger Summary": { "main": [[{ "node": "Discover Candidate Subreddits", "type": "main", "index": 0 }]] },
+    "Discover Candidate Subreddits": { "main": [[{ "node": "Join Agent - Select Candidate", "type": "main", "index": 0 }]] },
+    "Join Agent - Select Candidate": { "main": [[{ "node": "Join Subreddit", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "binaryMode": "separate" },
+  "staticData": null,
+  "pinData": {},
+  "tags": []
+}

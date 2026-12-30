@@ -1,0 +1,62 @@
+{
+  "id": "reddit-random-subreddit-scroll",
+  "name": "Reddit - Random Subreddit Scroll",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "scroll-subagent-trigger",
+      "name": "Sub-Agent Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "scrollRandomSubreddit",
+        "subreddits": "LocalLLaMA\nn8n\nselfhosted\nSideProject\nPython\ncpp\nunrealengine\nblender\nHoudini\ntechnology\nEntrepreneur\nSaaS\nstartups\nsmallbusiness",
+        "sort": "new",
+        "scrollCount": 3,
+        "antiDetectBehavior": true,
+        "useEnvLogin": true,
+        "limit": 20
+      },
+      "id": "b7f9e101-8338-4dbd-96a3-4732a96e0dc4",
+      "name": "Scroll Random Subreddit",
+      "type": "CUSTOM.redditPlaywright",
+      "typeVersion": 1,
+      "position": [
+        280,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Sub-Agent Trigger": {
+      "main": [
+        [
+          {
+            "node": "Scroll Random Subreddit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "active": false,
+  "versionId": "0e8a71de-2b63-4d64-8439-03f79b4d8765",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}
