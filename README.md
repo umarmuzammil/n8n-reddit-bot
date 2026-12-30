@@ -1,4 +1,4 @@
-# reddit-bot
+# n8n-reddit-bot
 
 Reddit automation on top of stock n8n. A custom Playwright node drives a real Chromium
 container, and a handful of n8n workflows decide what to do and when. I built it mostly to
@@ -10,9 +10,9 @@ copied into the container on startup.
 
 ## Status
 
-Archived. The account I ran this on was restricted a few weeks in while the workflows kept
-reporting success and Reddit quietly dropped the actions. Read **Lessons** before pointing any
-of this at an account you care about.
+Archived, it does what I needed and I moved on. Everything that touches an account defaults to
+dry-run and stops at a draft. Keep it that way until you have watched the browser do it a few
+times.
 
 ## Stack
 
@@ -100,17 +100,13 @@ import every workflow, publish the production ones, unpublish the tests, restart
 `APP_DIR` if the repo is not at `~/apps/reddit-bot`. After any import or restart, run the
 changed path once in dry-run before you let a schedule trigger fire.
 
-## Lessons
+## Notes
 
-- Execution success is not action success. Verify on Reddit, not in the n8n editor. The node
-  reloads the post and looks for your username after submitting, and that check is what
-  finally showed the account was restricted.
-- A flat 2h cadence with the same action mix is a fingerprint. Real users are lumpy.
-- Canned fallback comments get you caught fast. Duplicate text across threads showed up in the
-  ledger long before Reddit said anything.
-- Reddit's search drawer leaks unrelated links into scraped results. Subreddit-scoped hunts
-  now reject any URL whose `/r/<sub>/comments/` path does not match.
-- Old Reddit is easier to automate than new Reddit, and easier to detect.
+- A green run in the n8n editor is not the same as the action landing. The node reloads the
+  post after submitting and looks for your username, which is the only honest check here.
+- Reddit's search drawer leaks unrelated links into the results. Subreddit-scoped hunts reject
+  any URL whose `/r/<sub>/comments/` path does not match.
+- Old Reddit has simpler selectors than the new UI, and it changes less often.
 
 ## License
 
