@@ -1,0 +1,20 @@
+{
+  "name": "n8n-nodes-reddit-playwright",
+  "version": "0.1.0",
+  "description": "n8n custom nodes for Reddit browser automation with Playwright.",
+  "main": "index.js",
+  "keywords": [
+    "n8n-community-node-package",
+    "reddit",
+    "playwright"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "playwright-core": "^1.60.0"
+  },
+  "n8n": {
+    "nodes": [
+      "nodes/RedditPlaywright/RedditPlaywright.node.js"
+    ]
+  }
+}
